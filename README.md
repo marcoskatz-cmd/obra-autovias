@@ -81,3 +81,16 @@ clasp push -f && clasp deploy -i AKfycbwWwSGkx8kvPjYXGQvMTAc_7jYKqcOV47mDeWXOHm_
 ```
 
 
+
+## Desde el 28-nov-2026: corre sobre la plataforma nueva
+
+El backend ya no es este Apps Script: la app llama a `https://ingeco-plataforma.vercel.app/api/autovias`
+(repo `ingeco-plataforma`, carpeta `sistemas/autovias`). `Codigo.gs` quedó solo como **reenvío**: la dirección
+vieja `/exec` le pasa todo a la plataforma, para que nada que la tenga guardada deje de andar.
+
+- **No volver a subir el backend viejo con clasp.** Está guardado en `anterior/Codigo.backend-v30.gs.txt`.
+- Los cambios de lógica se hacen en `ingeco-plataforma/sistemas/autovias/Codigo.gs`.
+- La planilla de Google se sigue actualizando sola (copia cada 5 minutos), pero es una copia: lo que se escriba
+  a mano en ella se pisa.
+- Volver atrás: `clasp deploy -i AKfycbwWwSGkx8kvPjYXGQvMTAc_7jYKqcOV47mDeWXOHm_FHOZcZ9v0RIXr1TYEo4JEPOqywg -V 30`
+  y reponer la URL `/exec` en `docs/index.html` (línea 218).
