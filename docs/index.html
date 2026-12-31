@@ -52,6 +52,7 @@ header small{color:var(--texto-2);font-size:11px}
 .eq{border:1px solid var(--linea);border-radius:var(--radio-s);padding:10px;margin-top:10px;background:var(--fondo)}.eq .row{margin-top:8px}.eq input,.eq select{padding:10px;font-size:15px}.eq .del{border:0;background:none;color:var(--alerta);font-weight:600;font-size:13px;padding:6px 0}
 .eq .sum{font-size:12px;color:var(--texto-2);margin-top:6px}
 main{padding:14px;max-width:960px;margin:0 auto}
+.fMes{margin-bottom:12px;font-weight:600;color:var(--tinta)}
 .sec{display:none}.sec.on{display:block}
 .kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:14px}
 @media(min-width:700px){.kpis{grid-template-columns:repeat(4,1fr)}}
@@ -127,9 +128,10 @@ dl{font-size:13px}dt{font-weight:600;margin-top:10px;color:var(--tinta)}dd{margi
 
 <!-- ============ PANEL ============ -->
 <section id="panel" class="sec on">
+  <select class="fMes" aria-label="Filtrar por mes" onchange="elegirMes(this.value)"></select>
   <div id="avisos"></div>
   <div class="kpis" id="kpis"><div class="loading">Cargando…</div></div>
-  <div class="card"><h3>Estructura del costo acumulado</h3><div id="estructura" class="small"></div></div>
+  <div class="card"><h3 id="estTitulo">Estructura del costo acumulado</h3><div id="estructura" class="small"></div></div>
   <div class="card"><h3>Día a día</h3>
     <div class="seg" data-ch="chDia"><button data-v="prod" class="on">Toneladas y costo/t</button><button data-v="util">Utilidad</button></div>
     <div class="chbox"><canvas id="chDia"></canvas></div>
@@ -169,6 +171,7 @@ dl{font-size:13px}dt{font-weight:600;margin-top:10px;color:var(--tinta)}dd{margi
 
 <!-- ============ DÍAS ============ -->
 <section id="dias" class="sec">
+  <select class="fMes" aria-label="Filtrar por mes" onchange="elegirMes(this.value)"></select>
   <div class="card tbl"><h3>Detalle por día</h3><table id="tDias"></table></div>
   <div class="card tbl"><h3>Recambios de puntas</h3><table id="tPuntas"></table></div>
 </section>
@@ -206,6 +209,7 @@ dl{font-size:13px}dt{font-weight:600;margin-top:10px;color:var(--tinta)}dd{margi
       <dt>Alquileres mensuales</dt><dd>Mientras el mes está en curso se prorratean por los días laborables de Costos. Cuando el mes termina, se recalculan dividiendo por los días hábiles de obra que tuvo ese mes.</dd>
       <dt>Precios y parámetros</dt><dd>Pestaña <b>Costos</b>: tipo de cambio, precio pactado, flete, combustible estimado, personal, puntas, PIN y la lista de equipos alquilados. Todo recalcula al guardar.</dd>
       <dt>Qué muestra el panel</dt><dd><b>Costo/t hoy</b>: costo del último día cargado dividido sus toneladas. <b>Costo/t obra</b>: costo acumulado / toneladas acumuladas. <b>Utilidad</b>: facturación a precio pactado menos costo, sin gastos generales ni IVA.</dd>
+      <dt>Ver un mes</dt><dd>En <b>Panel</b> y <b>Días</b>, el desplegable de arriba permite elegir un mes: totales, resultado, gráfico día a día y tablas pasan a ser solo de ese mes. "Según producción diaria" y Costos siguen siendo de toda la obra.</dd>
       <dt>Acceso</dt><dd>Con el PIN de la obra (se cambia en Costos) o directo desde la app INGECO.</dd>
       <dt>Instalar en el celular</dt><dd>Android: Chrome → menú ⋮ → "Instalar app" / "Agregar a pantalla de inicio". iPhone: Safari → Compartir → "Agregar a inicio".</dd>
     </dl>
@@ -283,8 +287,34 @@ function cargar() {
   api('datos').then(aplicarDatos).catch(e => toast('Error al cargar: ' + e.message, 'mal'));
 }
 
+// ---------- filtro por mes (Panel y Días). '' = toda la obra; no se recuerda al cerrar, para no confundir un mes con el total ----------
+let MES = '', SERIE = [];
+const nomMes = m => ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][Number(m.slice(5, 7)) - 1] + ' ' + m.slice(0, 4);
+// Días y totales del mes: mismas cuentas que hace el servidor para toda la obra, con los acumulados arrancando el día 1
+function datosMes(m) {
+  const a = { t:0, costo:0, fact:0, dias:0, diasConCarga:0, comb:0, flete:0, fijos:0, puntas:0 };
+  const s = D.serie.filter(x => x.fecha.slice(0, 7) === m).map(x => {
+    ['t','costo','fact','comb','flete','fijos','puntas'].forEach(k => a[k] += x[k]);
+    if (!x.libre) a.dias++; if (x.t > 0) a.diasConCarga++;
+    return Object.assign({}, x, { acumCostoT: a.t > 0 ? a.costo / a.t : null, acumUtil: a.fact - a.costo });
+  });
+  return { s, a };
+}
+function elegirMes(m) {
+  MES = m; if (!D) return;
+  Object.keys(DET_SEL).forEach(cerrarDet);   // el detalle abierto era de otro período
+  const f = ['fFecha', 'pFecha'].map(id => document.getElementById(id).value);   // render() las vuelve a hoy
+  render();
+  ['fFecha', 'pFecha'].forEach((id, i) => { document.getElementById(id).value = f[i]; }); preview();
+}
+
 function render() {
-  const s = D.serie, a = D.acum;
+  const meses = [...new Set(D.serie.map(x => x.fecha.slice(0, 7)))].sort().reverse();
+  if (MES && !meses.includes(MES)) MES = '';
+  document.querySelectorAll('.fMes').forEach(el => { el.innerHTML = '<option value="">Toda la obra</option>' + meses.map(m => '<option value="' + m + '">' + nomMes(m).replace(/^./, c => c.toUpperCase()) + '</option>').join(''); el.value = MES; });
+  const { s, a } = MES ? datosMes(MES) : { s: D.serie, a: D.acum };
+  SERIE = s;
+  const per = MES ? nomMes(MES) : 'la obra', provDias = ((D.provision && D.provision.dias) || []).filter(x => !MES || x.fecha.slice(0, 7) === MES), provT = provDias.reduce((n, x) => n + x.t, 0);
   // eje de calendario completo: del primer día cargado hasta hoy, con 0 t los días sin carga
   const porFecha = {}; s.forEach(x => porFecha[x.fecha] = x);
   const CAL = s.map(x => x.fecha);
@@ -304,9 +334,9 @@ function render() {
   let av = '';
   if (!D.combustible.ok) av += '<div class="aviso warn">⚠ ' + D.combustible.msg + '</div>';
   if (D.planta && D.planta.msg) av += '<div class="aviso warn">⚠ ' + D.planta.msg + (D.planta.ok ? '' : ' Los días sin carga manual se muestran sin toneladas de la planta.') + '</div>';
-  const difPlanta = s.filter(x => x.tPlanta != null && !x.planta && Math.abs(x.tPlanta - x.t) > 0.5);
+  const difPlanta = D.serie.filter(x => x.tPlanta != null && !x.planta && Math.abs(x.tPlanta - x.t) > 0.5);
   if (difPlanta.length) av += '<div class="aviso warn">' + difPlanta.length + ' día(s) donde lo cargado a mano no coincide con la mezcla que informó la planta: ' + difPlanta.map(x => fDia(x.fecha) + ' (' + fmtN(x.t,1) + ' vs ' + fmtN(x.tPlanta,1) + ' t)').join(', ') + '.</div>';
-  const sinComb = s.filter(x => x.combFuente === 'estimado' && x.jornada).length;
+  const sinComb = D.serie.filter(x => x.combFuente === 'estimado' && x.jornada).length;
   if (D.combustible.ok && sinComb) av += '<div class="aviso warn">' + sinComb + ' día(s) anteriores al ' + fDia(D.cfg.COMB_DESDE || '0000-00-00') + ' con combustible estimado (Leandro todavía no registraba).</div>';
   document.getElementById('avisos').innerHTML = av;
 
@@ -318,22 +348,24 @@ function render() {
   const tProm = a.dias ? a.t / a.dias : null;
   const margen = a.fact > 0 ? utilObra / a.fact : null;
   const k = [
-    ['Días trabajados', fmtN(a.diasConCarga,0), 'días con producción cargada · ' + a.dias + ' días de obra corridos', ''],
-    ['Toneladas totales', fmtN(a.t,0) + ' t', 'aplicadas desde el inicio de la obra', ''],
-    ['Resultado de la obra', fmtUSD(utilObra), (utilObra >= 0 ? 'ganando' : 'perdiendo') + ' · facturado ' + fmtUSD(a.fact) + ' · costo ' + fmtUSD(a.costo), utilObra >= 0 ? 'ok' : 'mal', 'big'],
-    ...(D.provision && D.provision.t > 0 ? [['Mezcla provista', fmtN(D.provision.t,0) + ' t', 'en ' + D.provision.dias.length + ' días · aparte: no suma a las toneladas ni al resultado de la obra', '']] : []),
+    ['Días trabajados', fmtN(a.diasConCarga,0), 'días con producción cargada · ' + a.dias + ' días de obra' + (MES ? ' en el mes' : ' corridos'), ''],
+    ['Toneladas totales', fmtN(a.t,0) + ' t', MES ? 'aplicadas en ' + per : 'aplicadas desde el inicio de la obra', ''],
+    ['Resultado de ' + per, fmtUSD(utilObra), (utilObra >= 0 ? 'ganando' : 'perdiendo') + ' · facturado ' + fmtUSD(a.fact) + ' · costo ' + fmtUSD(a.costo), utilObra >= 0 ? 'ok' : 'mal', 'big'],
+    ...(provT > 0 ? [['Mezcla provista', fmtN(provT,0) + ' t', 'en ' + provDias.length + (provDias.length === 1 ? ' día' : ' días') + ' · aparte: no suma a las toneladas ni al resultado de la obra', '']] : []),
     ['Costo/t último día', ult ? fmtUSD2(ult.costoT) : '—', ult ? fDiaL(ult.fecha) + ' · ' + fmtN(ult.t,1) + ' t' : 'sin datos', ult && ult.costoT != null ? (ult.costoT <= (ult.precioT || D.cfg.PRECIO_T) ? 'ok' : 'mal') : ''],
-    ['Costo/t promedio obra', fmtUSD2(costoObra), a.t ? fmtN(a.t,0) + ' t en ' + a.dias + ' días de obra' : '', costoObra != null ? (costoObra <= a.fact / a.t ? 'ok' : 'mal') : ''],
+    ['Costo/t promedio ' + (MES ? 'mes' : 'obra'), fmtUSD2(costoObra), a.t ? fmtN(a.t,0) + ' t en ' + a.dias + ' días de obra' : '', costoObra != null ? (costoObra <= a.fact / a.t ? 'ok' : 'mal') : ''],
     ['Utilidad último día', ult ? fmtUSD(ult.utilidad) : '—', 'precio ' + fmtUSD2(ult ? (ult.precioT || D.cfg.PRECIO_T) : D.cfg.PRECIO_T) + '/t', ult ? (ult.utilidad >= 0 ? 'ok' : 'mal') : ''],
     ['Utilidad promedio/día', fmtUSD(utilProm), 'en ' + a.dias + ' días', utilProm != null ? (utilProm >= 0 ? 'ok' : 'mal') : ''],
     ['Toneladas promedio/día', fmtN(a.diasConCarga ? a.t / a.diasConCarga : null,1), 'en ' + a.diasConCarga + ' días con carga · ' + fmtN(tProm,1) + ' t por día de obra', ''],
     ['Margen sobre facturación', margen == null ? '—' : fmtN(margen*100,1) + '%', 'facturado ' + fmtUSD(a.fact), margen != null ? (margen >= 0.1 ? 'ok' : margen >= 0 ? '' : 'mal') : ''],
-    ['Punto de equilibrio (mín. t/día)', (t => t ? t + ' t/día' : '> 300 t/día')((() => { const b = D.base, P = D.cfg.PRECIO_T; for (let t = 1; t <= 300; t++) if (t * P - (b.fijoDia + b.combEstUSD + Math.ceil(t / D.cfg.CAP) * b.fleteUSD + t * b.puntasPorT) >= 0) return t; })()), 'mínimo a tirar por día para no perder plata (cubre equipos, personal, gasoil, flete y puntas)', ''],
-    ['Costo fijo diario', fmtUSD(D.base.fijoDia + D.base.combEstUSD), 'equipos + MO + señal. + comb. est.', ''],
+    // estos dos salen de los costos vigentes hoy: no son de un mes en particular
+    ...(MES ? [] : [['Punto de equilibrio (mín. t/día)', (t => t ? t + ' t/día' : '> 300 t/día')((() => { const b = D.base, P = D.cfg.PRECIO_T; for (let t = 1; t <= 300; t++) if (t * P - (b.fijoDia + b.combEstUSD + Math.ceil(t / D.cfg.CAP) * b.fleteUSD + t * b.puntasPorT) >= 0) return t; })()), 'mínimo a tirar por día para no perder plata (cubre equipos, personal, gasoil, flete y puntas)', ''],
+    ['Costo fijo diario', fmtUSD(D.base.fijoDia + D.base.combEstUSD), 'equipos + MO + señal. + comb. est.', '']]),
   ];
   document.getElementById('kpis').innerHTML = k.map(x => '<div class="kpi ' + x[3] + (x[4] ? ' ' + x[4] : '') + '"><div class="l">' + x[0] + '</div><div class="v">' + x[1] + '</div><div class="s">' + x[2] + '</div></div>').join('');
 
   // estructura
+  document.getElementById('estTitulo').textContent = MES ? 'Estructura del costo de ' + per : 'Estructura del costo acumulado';
   if (a.costo > 0) {
     const e = [['Alquiler de equipos + MO + señalización', a.fijos], ['Combustible', a.comb], ['Flete de mezcla', a.flete], ['Puntas', a.puntas]];
     document.getElementById('estructura').innerHTML = '<table>' + e.map(x => '<tr><td>' + x[0] + '</td><td class="n">' + fmtUSD(x[1]) + '</td><td class="n">' + fmtN(x[1]/a.costo*100,1) + '%</td></tr>').join('') + '<tr><td><b>Total</b></td><td class="n"><b>' + fmtUSD(a.costo) + '</b></td><td class="n">100%</td></tr></table>';
@@ -380,9 +412,10 @@ function render() {
   renderComb();
 
   // tablas
-  document.getElementById('tDias').innerHTML = '<tr><th>Fecha</th><th class="n">t</th><th class="n">Viajes</th><th class="n">Comb.</th><th class="n">Costo</th><th class="n">Costo/t</th><th class="n">Prom. obra</th><th class="n">Utilidad</th><th class="n">Acum.</th><th>Obs</th><th></th></tr>' +
+  document.getElementById('tDias').innerHTML = '<tr><th>Fecha</th><th class="n">t</th><th class="n">Viajes</th><th class="n">Comb.</th><th class="n">Costo</th><th class="n">Costo/t</th><th class="n">Prom. ' + (MES ? 'mes' : 'obra') + '</th><th class="n">Utilidad</th><th class="n">Acum.' + (MES ? ' mes' : '') + '</th><th>Obs</th><th></th></tr>' +
     [...s].reverse().map(x => '<tr' + (x.sinCarga ? ' style="opacity:.65"' : '') + '><td>' + fDiaL(x.fecha) + (x.libre ? '<span class="tag">finde</span>' : x.sinCarga ? '<span class="tag est">sin carga</span>' : x.jornada ? '' : '<span class="tag">parada</span>') + '</td><td class="n">' + fmtN(x.t,1) + (x.planta ? '<span class="tag">planta</span>' : (x.tPlanta != null && Math.abs(x.tPlanta - x.t) > 0.5 ? '<span class="tag est">planta ' + fmtN(x.tPlanta,1) + '</span>' : '')) + (x.tProvista > 0 ? '<span class="tag">+ ' + fmtN(x.tProvista,1) + ' provista</span>' : '') + '</td><td class="n">' + x.viajes + '</td><td class="n">' + fmtUSD(x.comb) + (x.combFuente === 'manual' ? '<span class="tag">manual</span>' : x.combFuente === 'real' ? '<span class="tag">' + fmtN(x.litros,0) + ' l</span>' : x.combFuente === 'sin consumo' ? '<span class="tag">sin consumo</span>' : '<span class="tag est">est.</span>') + '</td><td class="n">' + fmtUSD(x.costo) + '</td><td class="n">' + fmtUSD2(x.costoT) + '</td><td class="n">' + fmtUSD2(x.acumCostoT) + '</td><td class="n ' + (x.utilidad >= 0 ? 'pos' : 'neg') + '">' + fmtUSD(x.utilidad) + '</td><td class="n ' + (x.acumUtil >= 0 ? 'pos' : 'neg') + '">' + fmtUSD(x.acumUtil) + '</td><td class="small">' + (x.obs || '') + '</td><td><button class="editar" onclick="editar(\'' + x.fecha + '\')">editar</button></td></tr>').join('');
-  document.getElementById('tPuntas').innerHTML = '<tr><th>Fecha</th><th class="n">Puntas</th><th>Obs</th><th></th></tr>' + (D.recambios.length ? D.recambios.map(r => '<tr><td>' + fDiaL(r.fecha) + '</td><td class="n">' + r.puntas + '</td><td>' + (r.obs||'') + '</td><td><button class="editar" onclick="borrarPuntas(' + r.fila + ',\'' + r.fecha + '\',' + r.puntas + ')">borrar</button></td></tr>').join('') + '<tr><td class="small" colspan="4">Total: ' + D.recambios.reduce((s, r) => s + r.puntas, 0) + ' puntas cambiadas</td></tr>' : '<tr><td colspan="4" class="small">Sin recambios registrados.</td></tr>');
+  const recs = D.recambios.filter(r => !MES || r.fecha.slice(0, 7) === MES);
+  document.getElementById('tPuntas').innerHTML = '<tr><th>Fecha</th><th class="n">Puntas</th><th>Obs</th><th></th></tr>' + (recs.length ? recs.map(r => '<tr><td>' + fDiaL(r.fecha) + '</td><td class="n">' + r.puntas + '</td><td>' + (r.obs||'') + '</td><td><button class="editar" onclick="borrarPuntas(' + r.fila + ',\'' + r.fecha + '\',' + r.puntas + ')">borrar</button></td></tr>').join('') + '<tr><td class="small" colspan="4">Total: ' + recs.reduce((s, r) => s + r.puntas, 0) + ' puntas cambiadas</td></tr>' : '<tr><td colspan="4" class="small">Sin recambios registrados' + (MES ? ' en ' + per : '') + '.</td></tr>');
 
   // charts: un gráfico por tarjeta, con pestañas
   const tDia = CAL.map(f => porFecha[f] ? porFecha[f].t : 0);
@@ -391,7 +424,7 @@ function render() {
     prod: () => ({ type:'bar', data:{ labels:lbl, datasets:[
       { type:'bar', label:'t colocadas', data:tDia, backgroundColor:alfa(G[0], .22), borderRadius:3, yAxisID:'yT', order:3 },
       { type:'line', label:'Costo/t del día', data:serieCal(x=>x.costoT), borderColor:G[0], backgroundColor:G[0], tension:.2, pointRadius:3, spanGaps:true, yAxisID:'y', order:1 },
-      { type:'line', label:'Promedio obra', data:promCal, borderColor:G[4], borderDash:[6,4], pointRadius:0, tension:.2, yAxisID:'y', order:1 },
+      { type:'line', label:MES ? 'Promedio mes' : 'Promedio obra', data:promCal, borderColor:G[4], borderDash:[6,4], pointRadius:0, tension:.2, yAxisID:'y', order:1 },
       { type:'line', label:'Precio pactado', data:CAL.map(f=>vEn('PRECIO_T', f)), borderColor:G[1], pointRadius:0, borderWidth:2, yAxisID:'y', order:1 } ]},
       options:{ plugins:{legend:{position:'bottom', labels:{boxWidth:14}}}, scales:{ y:{title:{display:true,text:'USD/t'}}, yT:{position:'right', beginAtZero:true, grid:{drawOnChartArea:false}, title:{display:true,text:'t'}} } } }),
     util: () => ({ type:'bar', data:{ labels:lbl, datasets:[
@@ -400,7 +433,7 @@ function render() {
       options:{ plugins:{legend:{position:'bottom', labels:{boxWidth:14}}}, scales:{ y:{title:{display:true,text:'USD/día'}}, y2:{position:'right',grid:{drawOnChartArea:false},title:{display:true,text:'USD acum.'}} } } }),
   } };
   dibujar('chDia');
-  simular(tProm);
+  simular(D.acum.dias ? D.acum.t / D.acum.dias : null);   // simulación: siempre con el promedio de toda la obra
   renderCriterios();
   preview();
 }
@@ -689,7 +722,7 @@ function mostrarDet(id, i) {
 }
 function cerrarDet(id) { DET_SEL[id] = null; document.getElementById('det-' + id).classList.remove('on'); const c = charts[id]; if (c) { c.$sel = null; c.draw(); } }
 function detalleDiaHTML(i) {
-  const x = D.serie.find(z => z.fecha === CAL[i]); if (!x) return '';
+  const x = SERIE.find(z => z.fecha === CAL[i]); if (!x) return '';
   let h = '<b>' + fDiaL(x.fecha) + '</b>';
   if (x.sinCarga) h += '<div class="hint0">' + (x.libre ? 'Fin de semana sin carga' : 'Sin carga: no se tiró mezcla') + '</div>';
   else h += fila('Toneladas', fmtN(x.t,1) + ' t' + (x.jornada ? '' : ' (parada)') + (x.planta ? ' (según la planta)' : x.tPlanta != null ? ' · planta informó ' + fmtN(x.tPlanta,1) + ' t' : '')) + fila('Viajes de mezcla', x.viajes) +
@@ -699,7 +732,7 @@ function detalleDiaHTML(i) {
   h += fila('Equipos' + eqN(x), fmtUSD(x.equiposDia)) + fila('Personal', fmtUSD(x.moDia)) + fila('Señalización', fmtUSD(x.senal || 0)) +
     '<div class="sp"></div>' + fila('Costo del día', fmtUSD(x.costo) + (x.costoT ? ' → ' + fmtUSD2(x.costoT) + '/t' : '')) + fila('Facturación', fmtUSD(x.fact)) +
     fila('Utilidad del día', '<b class="' + (x.utilidad >= 0 ? 'pos' : 'neg') + '">' + fmtUSD(x.utilidad) + '</b>') +
-    fila('Acumulado', fmtUSD2(x.acumCostoT) + '/t · ' + fmtUSD(x.acumUtil));
+    fila(MES ? 'Acumulado del mes' : 'Acumulado', fmtUSD2(x.acumCostoT) + '/t · ' + fmtUSD(x.acumUtil));
   return h;
 }
 
