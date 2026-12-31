@@ -209,6 +209,7 @@ dl{font-size:13px}dt{font-weight:600;margin-top:10px;color:var(--tinta)}dd{margi
       <dt>Alquileres mensuales</dt><dd>Mientras el mes está en curso se prorratean por los días laborables de Costos. Cuando el mes termina, se recalculan dividiendo por los días hábiles de obra que tuvo ese mes.</dd>
       <dt>Precios y parámetros</dt><dd>Pestaña <b>Costos</b>: tipo de cambio, precio pactado, flete, combustible estimado, personal, puntas, PIN y la lista de equipos alquilados. Todo recalcula al guardar.</dd>
       <dt>Qué muestra el panel</dt><dd><b>Costo/t hoy</b>: costo del último día cargado dividido sus toneladas. <b>Costo/t obra</b>: costo acumulado / toneladas acumuladas. <b>Utilidad</b>: facturación a precio pactado menos costo, sin gastos generales ni IVA.</dd>
+      <dt>Qué toneladas se ven</dt><dd>Solo la mezcla <b>colocada</b> por nosotros en la obra. La mezcla que se provee a Autovías sin colocarla no figura acá ni entra en ninguna cuenta.</dd>
       <dt>Ver un mes</dt><dd>En <b>Panel</b> y <b>Días</b>, el desplegable de arriba permite elegir un mes: totales, resultado, gráfico día a día y tablas pasan a ser solo de ese mes. "Según producción diaria" y Costos siguen siendo de toda la obra.</dd>
       <dt>Acceso</dt><dd>Con el PIN de la obra (se cambia en Costos) o directo desde la app INGECO.</dd>
       <dt>Instalar en el celular</dt><dd>Android: Chrome → menú ⋮ → "Instalar app" / "Agregar a pantalla de inicio". iPhone: Safari → Compartir → "Agregar a inicio".</dd>
@@ -314,7 +315,7 @@ function render() {
   document.querySelectorAll('.fMes').forEach(el => { el.innerHTML = '<option value="">Toda la obra</option>' + meses.map(m => '<option value="' + m + '">' + nomMes(m).replace(/^./, c => c.toUpperCase()) + '</option>').join(''); el.value = MES; });
   const { s, a } = MES ? datosMes(MES) : { s: D.serie, a: D.acum };
   SERIE = s;
-  const per = MES ? nomMes(MES) : 'la obra', provDias = ((D.provision && D.provision.dias) || []).filter(x => !MES || x.fecha.slice(0, 7) === MES), provT = provDias.reduce((n, x) => n + x.t, 0);
+  const per = MES ? nomMes(MES) : 'la obra';
   // eje de calendario completo: del primer día cargado hasta hoy, con 0 t los días sin carga
   const porFecha = {}; s.forEach(x => porFecha[x.fecha] = x);
   const CAL = s.map(x => x.fecha);
@@ -349,9 +350,8 @@ function render() {
   const margen = a.fact > 0 ? utilObra / a.fact : null;
   const k = [
     ['Días trabajados', fmtN(a.diasConCarga,0), 'días con producción cargada · ' + a.dias + ' días de obra' + (MES ? ' en el mes' : ' corridos'), ''],
-    ['Toneladas totales', fmtN(a.t,0) + ' t', MES ? 'aplicadas en ' + per : 'aplicadas desde el inicio de la obra', ''],
+    ['Toneladas colocadas', fmtN(a.t,0) + ' t', (MES ? 'en ' + per : 'desde el inicio de la obra') + ' · no incluye mezcla provista', ''],
     ['Resultado de ' + per, fmtUSD(utilObra), (utilObra >= 0 ? 'ganando' : 'perdiendo') + ' · facturado ' + fmtUSD(a.fact) + ' · costo ' + fmtUSD(a.costo), utilObra >= 0 ? 'ok' : 'mal', 'big'],
-    ...(provT > 0 ? [['Mezcla provista', fmtN(provT,0) + ' t', 'en ' + provDias.length + (provDias.length === 1 ? ' día' : ' días') + ' · aparte: no suma a las toneladas ni al resultado de la obra', '']] : []),
     ['Costo/t último día', ult ? fmtUSD2(ult.costoT) : '—', ult ? fDiaL(ult.fecha) + ' · ' + fmtN(ult.t,1) + ' t' : 'sin datos', ult && ult.costoT != null ? (ult.costoT <= (ult.precioT || D.cfg.PRECIO_T) ? 'ok' : 'mal') : ''],
     ['Costo/t promedio ' + (MES ? 'mes' : 'obra'), fmtUSD2(costoObra), a.t ? fmtN(a.t,0) + ' t en ' + a.dias + ' días de obra' : '', costoObra != null ? (costoObra <= a.fact / a.t ? 'ok' : 'mal') : ''],
     ['Utilidad último día', ult ? fmtUSD(ult.utilidad) : '—', 'precio ' + fmtUSD2(ult ? (ult.precioT || D.cfg.PRECIO_T) : D.cfg.PRECIO_T) + '/t', ult ? (ult.utilidad >= 0 ? 'ok' : 'mal') : ''],
@@ -413,7 +413,7 @@ function render() {
 
   // tablas
   document.getElementById('tDias').innerHTML = '<tr><th>Fecha</th><th class="n">t</th><th class="n">Viajes</th><th class="n">Comb.</th><th class="n">Costo</th><th class="n">Costo/t</th><th class="n">Prom. ' + (MES ? 'mes' : 'obra') + '</th><th class="n">Utilidad</th><th class="n">Acum.' + (MES ? ' mes' : '') + '</th><th>Obs</th><th></th></tr>' +
-    [...s].reverse().map(x => '<tr' + (x.sinCarga ? ' style="opacity:.65"' : '') + '><td>' + fDiaL(x.fecha) + (x.libre ? '<span class="tag">finde</span>' : x.sinCarga ? '<span class="tag est">sin carga</span>' : x.jornada ? '' : '<span class="tag">parada</span>') + '</td><td class="n">' + fmtN(x.t,1) + (x.planta ? '<span class="tag">planta</span>' : (x.tPlanta != null && Math.abs(x.tPlanta - x.t) > 0.5 ? '<span class="tag est">planta ' + fmtN(x.tPlanta,1) + '</span>' : '')) + (x.tProvista > 0 ? '<span class="tag">+ ' + fmtN(x.tProvista,1) + ' provista</span>' : '') + '</td><td class="n">' + x.viajes + '</td><td class="n">' + fmtUSD(x.comb) + (x.combFuente === 'manual' ? '<span class="tag">manual</span>' : x.combFuente === 'real' ? '<span class="tag">' + fmtN(x.litros,0) + ' l</span>' : x.combFuente === 'sin consumo' ? '<span class="tag">sin consumo</span>' : '<span class="tag est">est.</span>') + '</td><td class="n">' + fmtUSD(x.costo) + '</td><td class="n">' + fmtUSD2(x.costoT) + '</td><td class="n">' + fmtUSD2(x.acumCostoT) + '</td><td class="n ' + (x.utilidad >= 0 ? 'pos' : 'neg') + '">' + fmtUSD(x.utilidad) + '</td><td class="n ' + (x.acumUtil >= 0 ? 'pos' : 'neg') + '">' + fmtUSD(x.acumUtil) + '</td><td class="small">' + (x.obs || '') + '</td><td><button class="editar" onclick="editar(\'' + x.fecha + '\')">editar</button></td></tr>').join('');
+    [...s].reverse().map(x => '<tr' + (x.sinCarga ? ' style="opacity:.65"' : '') + '><td>' + fDiaL(x.fecha) + (x.libre ? '<span class="tag">finde</span>' : x.sinCarga ? '<span class="tag est">sin carga</span>' : x.jornada ? '' : '<span class="tag">parada</span>') + '</td><td class="n">' + fmtN(x.t,1) + (x.planta ? '<span class="tag">planta</span>' : (x.tPlanta != null && Math.abs(x.tPlanta - x.t) > 0.5 ? '<span class="tag est">planta ' + fmtN(x.tPlanta,1) + '</span>' : '')) + '</td><td class="n">' + x.viajes + '</td><td class="n">' + fmtUSD(x.comb) + (x.combFuente === 'manual' ? '<span class="tag">manual</span>' : x.combFuente === 'real' ? '<span class="tag">' + fmtN(x.litros,0) + ' l</span>' : x.combFuente === 'sin consumo' ? '<span class="tag">sin consumo</span>' : '<span class="tag est">est.</span>') + '</td><td class="n">' + fmtUSD(x.costo) + '</td><td class="n">' + fmtUSD2(x.costoT) + '</td><td class="n">' + fmtUSD2(x.acumCostoT) + '</td><td class="n ' + (x.utilidad >= 0 ? 'pos' : 'neg') + '">' + fmtUSD(x.utilidad) + '</td><td class="n ' + (x.acumUtil >= 0 ? 'pos' : 'neg') + '">' + fmtUSD(x.acumUtil) + '</td><td class="small">' + (x.obs || '') + '</td><td><button class="editar" onclick="editar(\'' + x.fecha + '\')">editar</button></td></tr>').join('');
   const recs = D.recambios.filter(r => !MES || r.fecha.slice(0, 7) === MES);
   document.getElementById('tPuntas').innerHTML = '<tr><th>Fecha</th><th class="n">Puntas</th><th>Obs</th><th></th></tr>' + (recs.length ? recs.map(r => '<tr><td>' + fDiaL(r.fecha) + '</td><td class="n">' + r.puntas + '</td><td>' + (r.obs||'') + '</td><td><button class="editar" onclick="borrarPuntas(' + r.fila + ',\'' + r.fecha + '\',' + r.puntas + ')">borrar</button></td></tr>').join('') + '<tr><td class="small" colspan="4">Total: ' + recs.reduce((s, r) => s + r.puntas, 0) + ' puntas cambiadas</td></tr>' : '<tr><td colspan="4" class="small">Sin recambios registrados' + (MES ? ' en ' + per : '') + '.</td></tr>');
 
@@ -728,7 +728,6 @@ function detalleDiaHTML(i) {
   else h += fila('Toneladas', fmtN(x.t,1) + ' t' + (x.jornada ? '' : ' (parada)') + (x.planta ? ' (según la planta)' : x.tPlanta != null ? ' · planta informó ' + fmtN(x.tPlanta,1) + ' t' : '')) + fila('Viajes de mezcla', x.viajes) +
     fila('Combustible', fmtUSD(x.comb) + (x.combFuente === 'manual' ? ' (manual)' : x.combFuente === 'real' ? ' (' + fmtN(x.litros,0) + ' l)' : x.combFuente === 'sin consumo' ? ' (sin carga)' : ' (est.)')) +
     fila('Flete', fmtUSD(x.flete)) + fila('Puntas', fmtUSD(x.puntas));
-  if (x.tProvista > 0) h += fila('Mezcla provista (aparte)', fmtN(x.tProvista,1) + ' t');
   h += fila('Equipos' + eqN(x), fmtUSD(x.equiposDia)) + fila('Personal', fmtUSD(x.moDia)) + fila('Señalización', fmtUSD(x.senal || 0)) +
     '<div class="sp"></div>' + fila('Costo del día', fmtUSD(x.costo) + (x.costoT ? ' → ' + fmtUSD2(x.costoT) + '/t' : '')) + fila('Facturación', fmtUSD(x.fact)) +
     fila('Utilidad del día', '<b class="' + (x.utilidad >= 0 ? 'pos' : 'neg') + '">' + fmtUSD(x.utilidad) + '</b>') +
